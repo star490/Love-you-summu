@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>实时音频共享</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:620px;margin:auto;padding:24px;line-height:1.55;background:#f6f7f9}
+.card{background:#fff;border-radius:18px;padding:22px;margin-bottom:16px;box-shadow:0 4px 18px #0001}
+button{width:100%;padding:14px;margin-top:10px;border:0;border-radius:12px;font-size:16px;font-weight:700}
+.primary{background:#111;color:#fff}.danger{background:#eee;color:#111}
+.mono{word-break:break-all;background:#eee;padding:10px;border-radius:10px}
+.hidden{display:none}.small{font-size:13px;color:#555}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>🎙️ 实时音频共享</h1>
+<p id="intro"></p><div id="status">正在连接……</div>
+</div>
+
+<div id="receiver" class="card hidden">
+<h2>接收端</h2>
+<p>把下面的链接通过短信发送给对方。对方只有在阅读说明、点击确认并授予麦克风权限后，音频才会发送到这里。</p>
+<div id="shareLink" class="mono"></div>
+<button class="primary" id="copyBtn">复制短信链接</button>
+<a id="smsLink" href="#"><button class="primary">打开短信发送</button></a>
+<audio id="remoteAudio" controls autoplay></audio>
+</div>
+
+<div id="sharer" class="card hidden">
+<h2>请先阅读</h2>
+<p><b>您是否同意与发送此链接的人共享您的实时麦克风音频？</b></p>
+<p>只有您主动点击下面的按钮，并在 Android 浏览器弹出的麦克风权限提示中选择“允许”，实时音频才会开始传输。您可以随时点击“停止共享”。</p>
+<button class="primary" id="allowBtn">确认并共享实时音频</button>
+<button class="danger hidden" id="stopBtn">停止共享</button>
+<p class="small">浏览器会显示麦克风正在使用的提示。</p>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<script>
+const qs=new URLSearchParams(location.search), target=qs.get("connect");
+const statusEl=document.getElementById("status");
+const status=t=>statusEl.textContent=t;
+
+if(!window.Peer){status("PeerJS 加载失败，请检查网络。");}
+else if(target){
+  document.getElementById("sharer").classList.remove("hidden");
+  document.getElementById("intro").textContent="此页面会在您明确同意后请求麦克风权限。";
+  const peer=new Peer(); let stream=null, call=null;
+  peer.on("open",()=>status("请阅读说明并自行决定是否共享。"));
+  peer.on("error",e=>status("连接错误："+e.type));
+
+  document.getElementById("allowBtn").onclick=async()=>{
+    try{
+      status("正在请求麦克风权限……");
+      stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+      call=peer.call(target,stream,{metadata:{consent:true}});
+      status("已获得您的许可，正在共享实时音频。");
+      document.getElementById("allowBtn").classList.add("hidden");
+      document.getElementById("stopBtn").classList.remove("hidden");
+    }catch(e){status("未获得麦克风权限，音频没有共享。");}
+  };
+  document.getElementById("stopBtn").onclick=()=>{
+    if(stream)stream.getTracks().forEach(t=>t.stop());
+    if(call)call.close();
+    status("已停止共享。");
+    document.getElementById("stopBtn").classList.add("hidden");
+    document.getElementById("allowBtn").classList.remove("hidden");
+  };
+}else{
+  document.getElementById("receiver").classList.remove("hidden");
+  document.getElementById("intro").textContent="这是接收端。生成连接 ID 后，把短信链接发送给对方。";
+  const peer=new Peer();
+  peer.on("open",id=>{
+    const link=location.origin+location.pathname+"?connect="+encodeURIComponent(id);
+    document.getElementById("shareLink").textContent=link;
+    document.getElementById("smsLink").href="sms:?body="+encodeURIComponent("请打开这个链接。页面会明确说明麦克风共享，并且只有你主动允许后才会开始：\n"+link);
+    status("接收端已准备好。");
+  });
+  peer.on("call",call=>{
+    if(!call.metadata || call.metadata.consent!==true){call.close();return;}
+    call.answer();
+    call.on("stream",s=>{
+      document.getElementById("remoteAudio").srcObject=s;
+      document.getElementById("remoteAudio").play().catch(()=>{});
+      status("对方已明确同意并正在共享实时音频。");
+    });
+    call.on("close",()=>status("音频共享已结束。"));
+  });
+  peer.on("error",e=>status("连接错误："+e.type));
+  document.getElementById("copyBtn").onclick=async()=>{
+    try{await navigator.clipboard.writeText(document.getElementById("shareLink").textContent);status("链接已复制，可以粘贴到短信。");}
+    catch{status("请长按链接手动复制。");}
+  };
+}
+</script>
+</body>
+</html>
